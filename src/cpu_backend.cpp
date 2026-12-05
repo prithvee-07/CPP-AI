@@ -1,6 +1,7 @@
 // src/cpu_backend.cpp — reference CPU backend implementation.
 #include "moe/cpu_backend.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -34,6 +35,37 @@ float dot(const float* a, std::span<const float> b, int64_t n) {
     return acc;
 }
 
+// Fused dequant+dot for one weight row (dtype != F32): dequantize one block at
+// a time into a small stack tile and accumulate immediately, instead of
+// materializing the whole row in F32. The running sum advances in ascending
+// index order across blocks, so the result is BIT-FOR-BIT identical to
+// dequantize(whole row) followed by dot() — it just never writes the row out.
+// Max block is 256 (k-quants); Q4_0/Q8_0 use 32; F16 is tiled at 256.
+float fused_row_dot(DType dt, const uint8_t* row, const float* x, int64_t in) {
+    float tile[256];
+    float acc = 0.0f;
+
+    if (dt == DType::F16) {
+        for (int64_t done = 0; done < in; ) {
+            const int64_t c = std::min<int64_t>(256, in - done);
+            dequantize(DType::F16, row + static_cast<std::size_t>(done) * 2, c, tile);
+            for (int64_t k = 0; k < c; ++k) acc += tile[k] * x[done + k];
+            done += c;
+        }
+        return acc;
+    }
+
+    const BlockGeom g = block_geom(dt);          // caller has validated in % elems == 0
+    const int64_t bs = static_cast<int64_t>(g.elems);
+    const int64_t nblocks = in / bs;
+    for (int64_t b = 0; b < nblocks; ++b) {
+        dequantize(dt, row + static_cast<std::size_t>(b) * g.bytes, bs, tile);
+        const float* xb = x + b * bs;
+        for (int64_t k = 0; k < bs; ++k) acc += tile[k] * xb[k];
+    }
+    return acc;
+}
+
 inline float silu(float v) { return v / (1.0f + std::exp(-v)); }
 
 }  // namespace
@@ -64,21 +96,16 @@ void CpuBackendF32::matvec(const Tensor& W, std::span<const float> x, std::span<
         return;
     }
 
-    // F16 / quantized: dequantize one row into per-thread scratch, then dot.
+    // F16 / quantized: fuse dequant with the dot, one block at a time — no
+    // full-row F32 buffer. Bit-identical to dequant-then-dot (see fused_row_dot).
     const std::size_t stride = row_stride_bytes(W.dtype, in);
+    const DType dt = W.dtype;
+    const float* xp = x.data();
 #ifdef _OPENMP
-#pragma omp parallel
+#pragma omp parallel for schedule(static)
 #endif
-    {
-        std::vector<float> row(static_cast<std::size_t>(in));  // one buffer per thread
-#ifdef _OPENMP
-#pragma omp for schedule(static)
-#endif
-        for (int64_t o = 0; o < out; ++o) {
-            dequantize(W.dtype, base + static_cast<std::size_t>(o) * stride, in, row.data());
-            y[o] += dot(row.data(), x, in);
-        }
-    }
+    for (int64_t o = 0; o < out; ++o)
+        y[o] += fused_row_dot(dt, base + static_cast<std::size_t>(o) * stride, xp, in);
 }
 
 void CpuBackendF32::expert_ffn(const Tensor& W_gate, const Tensor& W_up, const Tensor& W_down,
