@@ -26,7 +26,7 @@ ggml  (https://github.com/ggml-org/ggml)
 
 MIT License
 
-Copyright (c) 2023-2024 The ggml authors
+Copyright (c) 2023-2026 The ggml authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -47,6 +47,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 --------------------------------------------------------------------------------
 
-The year range and exact wording of the ggml copyright notice above reflect the
-upstream LICENSE; consult https://github.com/ggml-org/ggml/blob/master/LICENSE
-for the authoritative, current text.
+The ggml copyright notice above was copied from the upstream LICENSE; see
+https://github.com/ggml-org/ggml/blob/master/LICENSE for the authoritative text.
