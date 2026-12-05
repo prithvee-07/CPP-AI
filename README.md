@@ -115,3 +115,11 @@ src/
    M1 correctness on a small model.
 3. The forward pass: embed → N× (RMSNorm, attention w/ RoPE + KV, MoE FFN) →
    norm → logits. Wire the scheduler into the MoE FFN step.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+The GGUF container and the quant block layouts / dequantizers in `dequant.cpp`
+follow the reference implementations in [ggml](https://github.com/ggml-org/ggml)
+(also MIT), so ggml-produced files load bit-for-bit.
