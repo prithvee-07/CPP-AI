@@ -26,6 +26,16 @@ add_library(moe_core
 )
 target_include_directories(moe_core PUBLIC include)
 
+# Optional OpenMP: parallelizes the CPU backend's matvec over output rows.
+# Absent, the engine builds and runs serially (pragmas compile out).
+find_package(OpenMP QUIET)
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(moe_core PUBLIC OpenMP::OpenMP_CXX)
+  message(STATUS "OpenMP found: CPU backend will use ${OpenMP_CXX_FLAGS}")
+else()
+  message(STATUS "OpenMP not found: CPU backend runs single-threaded")
+endif()
+
 add_executable(moe_sched_sim src/main.cpp)
 target_link_libraries(moe_sched_sim PRIVATE moe_core)
 

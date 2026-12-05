@@ -54,6 +54,10 @@ ctest --test-dir build          # run the unit + integration tests
 `moe_sched_sim` exercises the expert scheduler against skewed routing and
 reports cache hit-rate — tune the policy before any kernel exists.
 
+The CPU backend parallelizes `matvec` over output rows with OpenMP when it is
+available (respects `OMP_NUM_THREADS`); the split is bit-for-bit identical to
+the serial result. Without OpenMP it builds and runs single-threaded.
+
 ## Run a model & verify M1 (the oracle)
 
 ```bash

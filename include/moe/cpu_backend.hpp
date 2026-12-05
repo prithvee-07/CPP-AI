@@ -32,9 +32,8 @@ public:
                     std::span<const float> x,
                     std::span<float> y) override;
 
-private:
-    std::vector<float> row_;   // reused dequant scratch (one weight row)
-    std::vector<float> gate_, up_, hidden_;  // expert_ffn intermediates
+    // Stateless: scratch is local (per call / per thread), so one instance is
+    // safe to share, and matvec parallelizes internally over output rows.
 };
 
 }  // namespace moe

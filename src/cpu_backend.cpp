@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "moe/dequant.hpp"
 
@@ -37,6 +38,11 @@ inline float silu(float v) { return v / (1.0f + std::exp(-v)); }
 
 }  // namespace
 
+// Output rows are independent and each y[o] is summed in a fixed order, so
+// parallelizing over rows is bit-for-bit identical to the serial result — the
+// threaded backend stays checkable against the reference. OpenMP is optional;
+// without it (pragmas absent) this compiles and runs serially. Thread count
+// follows OMP_NUM_THREADS.
 void CpuBackendF32::matvec(const Tensor& W, std::span<const float> x, std::span<float> y) {
     if (W.shape.size() != 2) fail("matvec expects a 2-D weight");
     const int64_t out = W.rows();   // out_features
@@ -50,17 +56,28 @@ void CpuBackendF32::matvec(const Tensor& W, std::span<const float> x, std::span<
     // F32: dot straight out of the mmap, no copy.
     if (W.dtype == DType::F32) {
         const auto* w = reinterpret_cast<const float*>(base);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
         for (int64_t o = 0; o < out; ++o)
             y[o] += dot(w + o * in, x, in);
         return;
     }
 
-    // F16 / quantized: dequantize one row into scratch, then dot.
+    // F16 / quantized: dequantize one row into per-thread scratch, then dot.
     const std::size_t stride = row_stride_bytes(W.dtype, in);
-    row_.resize(static_cast<std::size_t>(in));
-    for (int64_t o = 0; o < out; ++o) {
-        dequantize(W.dtype, base + static_cast<std::size_t>(o) * stride, in, row_.data());
-        y[o] += dot(row_.data(), x, in);
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+    {
+        std::vector<float> row(static_cast<std::size_t>(in));  // one buffer per thread
+#ifdef _OPENMP
+#pragma omp for schedule(static)
+#endif
+        for (int64_t o = 0; o < out; ++o) {
+            dequantize(W.dtype, base + static_cast<std::size_t>(o) * stride, in, row.data());
+            y[o] += dot(row.data(), x, in);
+        }
     }
 }
 
@@ -73,17 +90,17 @@ void CpuBackendF32::expert_ffn(const Tensor& W_gate, const Tensor& W_up, const T
     if (W_down.cols() != ff) fail("W_down cols != d_ff");
     if (static_cast<int64_t>(y.size()) != W_down.rows()) fail("y length != d_model");
 
-    gate_.assign(static_cast<std::size_t>(ff), 0.0f);
-    up_.assign(static_cast<std::size_t>(ff), 0.0f);
-    matvec(W_gate, x, gate_);   // gate = W_gate * x
-    matvec(W_up,   x, up_);     // up   = W_up   * x
+    std::vector<float> gate(static_cast<std::size_t>(ff), 0.0f);
+    std::vector<float> up(static_cast<std::size_t>(ff), 0.0f);
+    matvec(W_gate, x, gate);   // gate = W_gate * x
+    matvec(W_up,   x, up);     // up   = W_up   * x
 
-    hidden_.resize(static_cast<std::size_t>(ff));
+    std::vector<float> hidden(static_cast<std::size_t>(ff));
     for (int64_t j = 0; j < ff; ++j)
-        hidden_[static_cast<std::size_t>(j)] =
-            silu(gate_[static_cast<std::size_t>(j)]) * up_[static_cast<std::size_t>(j)];
+        hidden[static_cast<std::size_t>(j)] =
+            silu(gate[static_cast<std::size_t>(j)]) * up[static_cast<std::size_t>(j)];
 
-    matvec(W_down, hidden_, y);  // y += W_down * hidden
+    matvec(W_down, hidden, y);  // y += W_down * hidden
 }
 
 }  // namespace moe
