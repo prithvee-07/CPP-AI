@@ -1,0 +1,30 @@
+# Build output
+build/
+cmake-build-*/
+out/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+
+# Compiled objects / libs / binaries
+*.o
+*.a
+*.so
+*.obj
+moe_sched_sim
+moe_run
+
+# Model files (never commit weights)
+*.gguf
+*.bin
+*.safetensors
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
