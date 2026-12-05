@@ -1,5 +1,7 @@
 # moe-runner
 
+[![CI](https://github.com/prithvee-07/CPP-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/prithvee-07/CPP-AI/actions/workflows/ci.yml)
+
 A from-scratch C++ inference engine for **frontier-size Mixture-of-Experts
 models**, built for fast local inference on CPU + a single consumer GPU.
 
