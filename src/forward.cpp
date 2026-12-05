@@ -52,22 +52,6 @@ void softmax(std::span<float> v) {
     for (float& f : v) f *= inv;
 }
 
-// NeoX / rotate-half RoPE over a buffer of `heads` heads, each `d_head` long.
-void rope(std::span<float> buf, int heads, int d_head, int32_t pos, float theta) {
-    const int half = d_head / 2;
-    for (int h = 0; h < heads; ++h) {
-        float* v = buf.data() + std::size_t(h) * d_head;
-        for (int i = 0; i < half; ++i) {
-            const float freq  = std::pow(theta, -2.0f * float(i) / float(d_head));
-            const float angle = float(pos) * freq;
-            const float c = std::cos(angle), s = std::sin(angle);
-            const float x0 = v[i], x1 = v[i + half];
-            v[i]        = x0 * c - x1 * s;
-            v[i + half] = x0 * s + x1 * c;
-        }
-    }
-}
-
 ModelConfig capped(const ModelConfig& c, int32_t max_seq) {
     ModelConfig cc = c;
     if (max_seq > 0) cc.max_seq_len = max_seq;
@@ -77,12 +61,14 @@ ModelConfig capped(const ModelConfig& c, int32_t max_seq) {
 
 }  // namespace
 
-Runner::Runner(const Model& model, Backend& backend, int32_t max_seq)
+Runner::Runner(const Model& model, Backend& backend, int32_t max_seq,
+               std::optional<RopeType> rope_override)
     : m_(model), be_(backend), cfg_(capped(model.cfg, max_seq)), kv_(cfg_) {
     if (cfg_.d_model <= 0 || cfg_.n_layers <= 0 || cfg_.n_heads <= 0 || cfg_.d_head <= 0)
         fail("model config is missing core dimensions");
     if (cfg_.n_heads % std::max(cfg_.n_kv_heads, 1) != 0)
         fail("n_heads is not a multiple of n_kv_heads");
+    if (rope_override) cfg_.rope_type = *rope_override;
 }
 
 void Runner::embed(int32_t token, std::span<float> x) const {
@@ -130,9 +116,9 @@ void Runner::attention(int layer, int32_t pos, std::span<float> x) {
     be_.matvec(req("attn_k.weight"), h, k);
     be_.matvec(req("attn_v.weight"), h, v);
 
-    // Positional rotation, then stash K/V for this position.
-    rope(q, nh,  dh, pos, cfg_.rope_theta);
-    rope(k, nkv, dh, pos, cfg_.rope_theta);
+    // Positional rotation (per-architecture pairing), then stash K/V.
+    apply_rope(cfg_.rope_type, q.data(), nh,  dh, pos, cfg_.rope_theta);
+    apply_rope(cfg_.rope_type, k.data(), nkv, dh, pos, cfg_.rope_theta);
     std::copy(k.begin(), k.end(), kv_.k_at(layer, pos));
     std::copy(v.begin(), v.end(), kv_.v_at(layer, pos));
 

@@ -8,6 +8,7 @@ set(MOE_TESTS
   test_gguf_roundtrip
   test_threads
   test_fused
+  test_rope
 )
 
 foreach(t ${MOE_TESTS})

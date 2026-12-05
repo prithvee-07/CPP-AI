@@ -84,8 +84,20 @@ np.asarray(m.eval_logits[-1], dtype=np.float32).tofile("ref.f32")
 
 A matching argmax with small numeric error (f16 vs f32, op ordering) is the
 pass; a large error or differing argmax usually means a model-specific
-convention in `forward.hpp` (RoPE type, router gating) needs adjusting for that
+convention (router gating, or the RoPE pairing) needs adjusting for that
 architecture.
+
+RoPE pairing (`norm` = consecutive pairs, used by the llama family; `neox` =
+rotate-halves, used by Qwen/DeepSeek) is chosen automatically from the GGUF
+`general.architecture`, mirroring llama.cpp's `llama_model_rope_type`. The
+mapping is conservative — confirmed-`norm` architectures are listed in
+`src/rope.cpp` and everything else defaults to `neox`. Override it for a given
+run with `--rope norm|neox|none` (e.g. to verify a new architecture before
+adding it to the table):
+
+```bash
+./build/moe_run model.gguf --tokens 1,2,3 --rope neox   # force rotate-halves
+```
 
 ## Roadmap (correctness → speed)
 

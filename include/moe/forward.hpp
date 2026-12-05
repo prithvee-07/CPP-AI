@@ -10,7 +10,8 @@
 //
 // MODEL-SPECIFIC CONVENTIONS (must be confirmed against a reference impl to
 // claim bit/token match — see forward.cpp for where each is applied):
-//   * RoPE is NeoX/rotate-half (modern HF-converted MoE models);
+//   * RoPE pairing is chosen per-architecture by the loader (Norm for the
+//     llama family, NeoX for the Qwen/DeepSeek targets); overridable here;
 //   * router gating is softmax over all experts, top-k selected, the k weights
 //     renormalized to sum 1;
 //   * a shared expert, if present, is added with weight 1.
@@ -18,6 +19,7 @@
 // differ and will need a switch here.
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 #include "moe/backend.hpp"
@@ -30,8 +32,10 @@ class Runner {
 public:
     // `max_seq` caps the KV-cache length (0 = use the model's context_length).
     // A real model's advertised context can be enormous; cap it for bounded
-    // memory when you only need a short run.
-    Runner(const Model& model, Backend& backend, int32_t max_seq = 0);
+    // memory when you only need a short run. `rope_override`, if set, replaces
+    // the model's per-architecture RoPE pairing (for verification / debugging).
+    Runner(const Model& model, Backend& backend, int32_t max_seq = 0,
+           std::optional<RopeType> rope_override = std::nullopt);
 
     // Run one token at sequence position `pos` (0-based, strictly increasing),
     // append its K/V to the cache, and write vocab_size logits into `out`.

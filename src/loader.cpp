@@ -350,6 +350,7 @@ void parse(const uint8_t* base, size_t size, Model& model) {
     ModelConfig& cfg = model.cfg;
     const std::string arch = meta_str(meta, "general.architecture").value_or("");
     const std::string p = arch.empty() ? std::string() : arch + ".";
+    cfg.rope_type = rope_type_for_arch(arch);  // Norm vs NeoX, per architecture
 
     auto geti = [&](const std::string& suffix) { return meta_int(meta, p + suffix); };
     auto getf = [&](const std::string& suffix) { return meta_flt(meta, p + suffix); };

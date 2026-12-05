@@ -82,6 +82,7 @@ int main() {
     assert(m.cfg.is_moe());
     assert(m.cfg.vocab_size == 100);        // inferred from token_embd rows
     assert(m.cfg.rms_eps == 1e-5f);
+    assert(m.cfg.rope_type == moe::RopeType::Norm);  // arch "llama" -> Norm pairing
     assert(m.tensors.size() == 2);
 
     const moe::Tensor* emb = m.get("token_embd.weight");

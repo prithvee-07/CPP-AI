@@ -41,6 +41,13 @@ static vector<float> gen(int n, double seed) {
     for (int i = 0; i < n; ++i) v[i] = 0.1f * std::sin(seed * 1.7 + i * 0.9 + 0.3);
     return v;
 }
+// Scaled variant: used for the attention projections so the attention path
+// (and thus RoPE's effect on it) is a sizeable, not vanishing, contribution.
+static vector<float> gens(int n, double seed, float scale) {
+    vector<float> v = gen(n, seed);
+    for (float& f : v) f *= scale;
+    return v;
+}
 
 static void build(Store& s, bool zero_qk) {
     auto& c = s.model.cfg;
@@ -50,10 +57,10 @@ static void build(Store& s, bool zero_qk) {
 
     s.add("token_embd.weight", {VOCAB, DM}, gen(VOCAB * DM, 1));
     s.add("blk.0.attn_norm.weight", {DM}, gen(DM, 2));
-    s.add("blk.0.attn_q.weight", {NH * DH, DM}, zero_qk ? vector<float>(NH * DH * DM, 0.f) : gen(NH * DH * DM, 3));
-    s.add("blk.0.attn_k.weight", {NKV * DH, DM}, zero_qk ? vector<float>(NKV * DH * DM, 0.f) : gen(NKV * DH * DM, 4));
-    s.add("blk.0.attn_v.weight", {NKV * DH, DM}, gen(NKV * DH * DM, 5));
-    s.add("blk.0.attn_output.weight", {DM, NH * DH}, gen(DM * NH * DH, 6));
+    s.add("blk.0.attn_q.weight", {NH * DH, DM}, zero_qk ? vector<float>(NH * DH * DM, 0.f) : gens(NH * DH * DM, 3, 6.f));
+    s.add("blk.0.attn_k.weight", {NKV * DH, DM}, zero_qk ? vector<float>(NKV * DH * DM, 0.f) : gens(NKV * DH * DM, 4, 6.f));
+    s.add("blk.0.attn_v.weight", {NKV * DH, DM}, gens(NKV * DH * DM, 5, 6.f));
+    s.add("blk.0.attn_output.weight", {DM, NH * DH}, gens(DM * NH * DH, 6, 6.f));
     s.add("blk.0.ffn_norm.weight", {DM}, gen(DM, 7));
     s.add("blk.0.ffn_gate_inp.weight", {NE, DM}, gen(NE * DM, 8));
     s.add("blk.0.ffn_gate_exps.weight", {NE, DFF, DM}, gen(NE * DFF * DM, 9));
@@ -174,6 +181,35 @@ int main() {
         bool threw = false;
         try { r.forward(0, 5, out); } catch (const std::exception& e) { threw = true; std::printf("  [ok] rejected pos>=max_seq: %s\n", e.what()); }
         assert(threw);
+    }
+
+    // ---- Test 5: the RoPE override is wired into the forward pass ----
+    // The override must reach apply_rope: disabling RoPE (None) vs applying it
+    // (NeoX) has to change the output at pos>0, and must NOT change it at pos=0
+    // (RoPE is identity there). (This model has d_head=2, where the Norm and
+    // NeoX *pairings* coincide; test_rope covers their divergence at d_head>=4.)
+    {
+        Store s; build(s, /*zero_qk=*/false);
+        vector<int32_t> prompt = {1, 2};  // pos 1 exercises the rotation
+
+        moe::Runner r_off(s.model, be, 8, moe::RopeType::None);
+        moe::Runner r_on (s.model, be, 8, moe::RopeType::NeoX);
+        auto loff = r_off.forward_prompt(prompt);
+        auto lon  = r_on.forward_prompt(prompt);
+        for (float f : loff) assert(std::isfinite(f));
+        for (float f : lon)  assert(std::isfinite(f));
+        float maxd = 0.f;
+        for (size_t i = 0; i < loff.size(); ++i) maxd = std::max(maxd, std::fabs(loff[i] - lon[i]));
+        assert(maxd > 1e-6f);  // deterministic signal; attention weights scaled up so it is clear
+
+        // pos=0 alone: RoPE is identity, so None and NeoX must agree.
+        moe::Runner r0off(s.model, be, 8, moe::RopeType::None);
+        moe::Runner r0on (s.model, be, 8, moe::RopeType::NeoX);
+        vector<float> g0off(VOCAB), g0on(VOCAB);
+        r0off.forward(1, 0, g0off);
+        r0on.forward(1, 0, g0on);
+        close(g0off, g0on, "pos0 None==NeoX (rope identity)");
+        std::printf("  [ok] RoPE override reaches the forward pass (off vs on differ at pos>0)\n");
     }
 
     std::printf("\nALL FORWARD TESTS PASSED\n");

@@ -22,6 +22,7 @@ add_library(moe_core
   src/loader.cpp
   src/dequant.cpp
   src/cpu_backend.cpp
+  src/rope.cpp
   src/forward.cpp
 )
 target_include_directories(moe_core PUBLIC include)

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include "moe/rope.hpp"
 #include "moe/tensor.hpp"
 
 namespace moe {
@@ -23,6 +24,7 @@ struct ModelConfig {
     int32_t max_seq_len   = 0;
     float   rope_theta    = 10000.0f;
     float   rms_eps       = 1e-6f;
+    RopeType rope_type    = RopeType::NeoX;  // pairing; set per-arch at load
 
     // MoE
     int32_t n_experts       = 0;  // routed experts per MoE layer (e.g. 256)

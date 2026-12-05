@@ -8,6 +8,7 @@
 //
 //   moe_run <model.gguf> [--tokens 1,2,3] [--topk 10]
 //                        [--dump logits.f32] [--ref ref.f32] [--max-seq N]
+//                        [--rope norm|neox|none]
 //
 // Logit dumps are raw little-endian float32, length = vocab_size (the LAST
 // token's logits). --ref reports max/mean/RMS error, cosine similarity and
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -31,6 +33,22 @@ namespace {
 [[noreturn]] void die(const std::string& msg) {
     std::fprintf(stderr, "moe_run: %s\n", msg.c_str());
     std::exit(2);
+}
+
+const char* rope_name(moe::RopeType t) {
+    switch (t) {
+        case moe::RopeType::None: return "none";
+        case moe::RopeType::Norm: return "norm";
+        case moe::RopeType::NeoX: return "neox";
+    }
+    return "?";
+}
+
+moe::RopeType parse_rope(const std::string& s) {
+    if (s == "norm") return moe::RopeType::Norm;
+    if (s == "neox") return moe::RopeType::NeoX;
+    if (s == "none") return moe::RopeType::None;
+    die("--rope expects norm|neox|none, got: " + s);
 }
 
 std::vector<int32_t> parse_tokens(const std::string& s) {
@@ -110,6 +128,7 @@ int main(int argc, char** argv) {
     std::vector<int32_t> tokens = {0};
     int topk = 10, user_max_seq = 0;
     std::string dump_path, ref_path;
+    std::optional<moe::RopeType> rope_override;
 
     for (int i = 2; i < argc; ++i) {
         std::string a = argv[i];
@@ -119,6 +138,7 @@ int main(int argc, char** argv) {
         else if (a == "--dump")    dump_path = next();
         else if (a == "--ref")     ref_path = next();
         else if (a == "--max-seq") user_max_seq = int(std::strtol(next().c_str(), nullptr, 10));
+        else if (a == "--rope")    rope_override = parse_rope(next());
         else die("unknown argument: " + a);
     }
     if (tokens.empty()) die("empty prompt");
@@ -135,6 +155,8 @@ int main(int argc, char** argv) {
     std::printf("loaded %s\n", model_path.c_str());
     std::printf("  layers=%d  d_model=%d  heads=%d/%d  d_head=%d  vocab=%d\n",
                 c.n_layers, c.d_model, c.n_heads, c.n_kv_heads, c.d_head, c.vocab_size);
+    std::printf("  rope=%s%s\n", rope_name(rope_override.value_or(c.rope_type)),
+                rope_override ? " (overridden via --rope)" : " (from architecture)");
     if (c.is_moe())
         std::printf("  MoE: experts=%d top_k=%d shared=%d d_expert_ff=%d\n",
                     c.n_experts, c.n_experts_used, c.n_shared_experts, c.d_expert_ff);
@@ -148,7 +170,7 @@ int main(int argc, char** argv) {
     moe::CpuBackendF32 backend;
     std::vector<float> logits;
     try {
-        moe::Runner runner(model, backend, max_seq);
+        moe::Runner runner(model, backend, max_seq, rope_override);
         logits = runner.forward_prompt(tokens);
     } catch (const std::exception& e) {
         die(std::string("forward failed: ") + e.what());
