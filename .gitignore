@@ -17,6 +17,9 @@ Testing/
 *.obj
 moe_sched_sim
 moe_run
+fuzz_loader
+crash-*
+leak-*
 
 # Model files (never commit weights)
 *.gguf
