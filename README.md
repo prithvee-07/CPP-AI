@@ -122,4 +122,5 @@ MIT — see [LICENSE](LICENSE).
 
 The GGUF container and the quant block layouts / dequantizers in `dequant.cpp`
 follow the reference implementations in [ggml](https://github.com/ggml-org/ggml)
-(also MIT), so ggml-produced files load bit-for-bit.
+(also MIT), so ggml-produced files load bit-for-bit. ggml's copyright and
+permission notice are reproduced in [NOTICE](NOTICE) as that license requires.

@@ -1,0 +1,52 @@
+CPP-AI (moe-runner)
+Copyright (c) 2026 prithvee-07
+Licensed under the MIT License (see LICENSE).
+
+================================================================================
+Third-party attributions
+================================================================================
+
+This project reads the GGUF model format and reproduces several quantization
+block layouts and dequantization routines from ggml. Specifically:
+
+  * src/dequant.cpp  — the Q2_K/Q3_K/Q4_K/Q5_K/Q6_K/Q8_K, Q4_0, Q8_0 and F16
+                       dequantizers are transcribed from ggml's reference
+                       `dequantize_row_*` implementations.
+  * src/tensor.cpp   — the quant block geometries (elements/bytes per block)
+                       match ggml's block_q* struct sizes.
+  * src/loader.cpp   — the GGUF container parsing follows the GGUF format
+                       defined by the ggml project.
+
+These portions are derived from ggml, which is distributed under the MIT
+License. Its copyright notice and permission notice are reproduced below as
+required by that license.
+
+--------------------------------------------------------------------------------
+ggml  (https://github.com/ggml-org/ggml)
+
+MIT License
+
+Copyright (c) 2023-2024 The ggml authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+--------------------------------------------------------------------------------
+
+The year range and exact wording of the ggml copyright notice above reflect the
+upstream LICENSE; consult https://github.com/ggml-org/ggml/blob/master/LICENSE
+for the authoritative, current text.
