@@ -11,5 +11,9 @@ set(MOE_TESTS
 foreach(t ${MOE_TESTS})
   add_executable(${t} ${t}.cpp)
   target_link_libraries(${t} PRIVATE moe_core)
+  # These suites assert() their checks. Release defines NDEBUG, which would
+  # strip every assert and make the tests pass vacuously, so keep assertions
+  # live in the test binaries regardless of build type.
+  target_compile_options(${t} PRIVATE -UNDEBUG)
   add_test(NAME ${t} COMMAND ${t} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 endforeach()
