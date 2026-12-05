@@ -3,9 +3,11 @@
 **Saved:** 2026-12-05
 **Surface:** Claude Code (CLI, bash + filesystem + `gh`)
 **Repo:** https://github.com/prithvee-07/CPP-AI — branch `main`, HEAD `c92b5b7`
-**Session summary:** Made RoPE pairing per-architecture (Norm vs NeoX) and
-verified it end-to-end; CI is green. The engine still needs its M1 correctness
-loop closed against a real reference implementation — that is the next task.
+**Session summary:** Made RoPE pairing per-architecture (Norm vs NeoX), CI green,
+then **closed the M1 oracle loop against llama.cpp**: the reference forward pass
+token-matches llama-cpp-python (8/8 argmax across two models × four token
+sequences). F32 is near-exact (cosine ~1.0); the Q8_0 quant path matches tokens
+but carries larger numeric error — the next thing to tighten.
 
 > Written for: the next coding agent/developer continuing this project with a
 > different tool. Treat the repo as the source of truth; this file is the map.
@@ -115,43 +117,68 @@ Roadmap (see README): M1 correctness → M2 quant → M3 CPU speed → M4 GPU hy
 ## Task Checklist
 
 ### ✅ Completed
+- **M1 verified against llama.cpp** (`llama-cpp-python` 0.3.38, CPU). On the two
+  `stories` llama models × 4 token sequences each: **8/8 argmax (token) match.**
+  F32 (stories260K): cosine `0.9999999–1.0`, max |err| `4e-4–6e-3`. Q8_0
+  (stories15M): cosine `0.9987–0.9997`, argmax matches, max |err| `0.4–0.75`.
+  Forcing the wrong RoPE pairing (`--rope neox`) raises F32 error ~500× — proof
+  the per-arch Norm selection is doing real work. **Reproduce:** see "M1
+  verification recipe" below.
 - Per-architecture RoPE (Norm/NeoX), override flag, tests, docs, CI green.
 - (Earlier) GGUF loader, k-quant dequant, fused matvec, M1 forward pass, CLI,
   ctest target, CI + CodeQL + Dependabot, LICENSE/NOTICE, CONTRIBUTING.
 
 ### 🔲 Open / In Progress — **START HERE**
-1. **Close the M1 oracle loop (highest priority).** The engine uses the right
-   conventions now, but output is *not yet proven bit/token-correct*. Produce a
-   reference logits dump from llama.cpp (`llama-cpp-python`, `logits_all=True`)
-   on the **same token ids** for the `stories` llama models, then:
-   `./build/moe_run <model>.gguf --tokens 1,2,3 --ref ref.f32`
-   and confirm argmax match + small numeric error. See README "Run a model &
-   verify M1". This validates RoPE=Norm, router gating, RMSNorm, SwiGLU together.
-2. If the diff is large, suspect (in order): RoPE pairing/`n_rot` (partial rope
-   is **not** modeled — we rotate the full head dim), router gating convention
-   (DeepSeek-V3 uses **sigmoid** gating, not softmax — `forward.cpp` ffn() needs
-   a switch), attention scale, norm epsilon source.
-3. Get a real **MoE** GGUF (Qwen3.5 / DeepSeek) and verify the MoE path against
-   llama.cpp — the stories models are dense llama, so the expert routing path is
-   currently only unit-tested on a synthetic model.
+1. **Tighten the Q8_0 numeric error.** F32 is near-exact, but the Q8_0 path
+   carries max |err| ~0.4–0.75 (cosine still ~0.999, tokens still match). Suspect
+   the dequant path or accumulation precision/order vs llama.cpp. Compare
+   `src/dequant.cpp` Q8_0 + the fused dot in `src/cpu_backend.cpp` against ggml.
+2. **Verify the MoE path end-to-end.** The `stories` models are *dense* llama, so
+   the routed-expert path (`forward.cpp` ffn()) is still only unit-tested on a
+   synthetic model. Get a real MoE GGUF (Qwen3.5 / DeepSeek) and diff vs
+   llama.cpp. Watch for gating convention: **DeepSeek-V3 uses sigmoid gating, not
+   softmax** — ffn() will need a switch. Also note partial/`n_rot` RoPE is not
+   modeled (we rotate the full head dim).
+3. **Make M1 verification a CI gate.** Add a scripted dump + `--ref` check. It
+   needs an *inert* reference fixture (committed `.f32` + token ids, **no vendored
+   model binary** and **no network** in CI) — or a tiny from-scratch GGUF built in
+   the test, like `tests/test_gguf_roundtrip.cpp` already does.
+
+### M1 verification recipe (reproduce the oracle check)
+```bash
+python3.12 -m venv venv && . venv/bin/activate
+pip install "numpy<2.3" llama-cpp-python \
+  --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+# dump llama.cpp's last-token logits for the SAME ids (no BOS: eval() takes raw ids)
+python - <<'PY'
+import numpy as np; from llama_cpp import Llama
+m = Llama("stories260K.gguf", logits_all=True, n_ctx=512, verbose=False)
+m.reset(); m.eval([1,2,3])
+np.asarray(m.eval_logits[-1], np.float32).tofile("ref.f32")
+PY
+./build/moe_run stories260K.gguf --tokens 1,2,3 --ref ref.f32   # expect argmax MATCH
+```
+Stories GGUFs: Hugging Face `ggml-org/models-moved` (follow redirects: `curl -L`).
 
 ### ⚠️ Blockers / caveats
-- **No llama.cpp reference oracle has been run yet** — M1 is unverified against a
-  known-good impl. This is the core open risk.
+- M1 is verified on **dense llama** models only; the **MoE routing path is not
+  yet verified against a real model** (open task #2).
 - The `stories` test models live in an **ephemeral scratchpad**
-  (`/tmp/claude-1000/.../scratchpad/models/…`) that a reboot/cleanup will wipe.
-  Re-download from Hugging Face (`ggml-org/models-moved`, follow redirects with
-  `curl -L`) before relying on them. Do **not** commit model binaries.
-- Partial/`n_rot` RoPE and non-softmax router gating are known unmodeled cases.
+  (`/tmp/claude-1000/.../scratchpad/models/…`) that a reboot/cleanup will wipe,
+  as does the `llama-cpp-python` venv. Re-create both (recipe above). Do **not**
+  commit model binaries or the venv.
+- Partial/`n_rot` RoPE and non-softmax (sigmoid) router gating are known
+  unmodeled cases that will matter for some target architectures.
 
 ## Next Steps (priority order)
-1. Run the llama.cpp reference-dump comparison for the `stories` llama models;
-   record the max/RMS error and argmax match.
-2. Add a small scripted M1-verification path (dump + `--ref`) that could run in
-   CI once a tiny committed-by-reference fixture exists (inert, no vendored
-   model binary).
-3. Acquire a real MoE GGUF and verify the routed-expert path end-to-end.
-4. Only after M1 passes: proceed to M2/M3 optimizations per the README roadmap.
+1. Tighten the Q8_0 numeric error (open #1) — compare the dequant + fused dot
+   against ggml; F32 is already near-exact.
+2. Acquire a real MoE GGUF (Qwen3.5 / DeepSeek) and verify the routed-expert path
+   end-to-end vs llama.cpp (open #2); add sigmoid gating if needed.
+3. Turn M1 verification into a CI gate with an inert, network-free fixture
+   (open #3).
+4. Then proceed to M2/M3 optimizations per the README roadmap — each checked
+   against this now-trusted oracle.
 
 ## Cross-Tool Notes
 - This session used **bash, CMake, `gh` (GitHub CLI), and sanitizer/fuzzer

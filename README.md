@@ -60,6 +60,13 @@ the serial result. Without OpenMP it builds and runs single-threaded.
 
 ## Run a model & verify M1 (the oracle)
 
+> **Status: M1 verified against llama.cpp.** On two `stories` llama GGUFs
+> (F32 and Q8_0) × four token sequences each, the reference forward pass
+> token-matches `llama-cpp-python` on **8/8** cases. F32 is near-exact
+> (cosine ≈ 1.0, max \|err\| ≤ 6e-3); the Q8_0 path matches tokens with
+> larger numeric error (cosine ≥ 0.9987) — tightening the quant path is the
+> next step. Reproduce with the recipe below.
+
 ```bash
 # token ids in, logits out (no tokenizer — this is a pure engine/reference tool)
 ./build/moe_run model.gguf --tokens 1,2,3 --topk 10
