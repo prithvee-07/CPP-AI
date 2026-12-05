@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/prithvee-07/CPP-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/prithvee-07/CPP-AI/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg?logo=cplusplus)](https://en.cppreference.com/w/cpp/20)
+[![CMake](https://img.shields.io/badge/CMake-3.20%2B-064F8C.svg?logo=cmake)](https://cmake.org)
 
 A from-scratch C++ inference engine for **frontier-size Mixture-of-Experts
 models**, built for fast local inference on CPU + a single consumer GPU.
